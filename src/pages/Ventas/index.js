@@ -737,6 +737,7 @@ const procesoInicial = useCallback((data) => {
 
     const rowsLen = rows.length;
     let total = 0;
+    let costo = 0;
     let margenFill = 0;
     const customersSet = new Set();
 
@@ -747,10 +748,13 @@ const procesoInicial = useCallback((data) => {
       // 1. Acumular total de ventas
       total += Number(row.valor) || 0;
 
-      // 2. Acumular margen
+      // 2. Acumular total de costos
+      costo += Number(row.costoPromedio) || 0;
+
+      // 3. Acumular margen
       margenFill += Number(row.margen) || 0;
 
-      // 3. Registrar clientes únicos directamente en el Set sin usar .map() o .filter()
+      // 4. Registrar clientes únicos directamente en el Set sin usar .map() o .filter()
       if (row.cliente) {
         customersSet.add(row.cliente);
       }
@@ -759,7 +763,8 @@ const procesoInicial = useCallback((data) => {
     // Cálculos agrupados en memoria
     const uniqueInvoices = rowsLen;
     const uniqueCustomers = customersSet.size;
-    const suMargen = rowsLen > 0 ? (margenFill / rowsLen) : 0;
+    /* const suMargen = rowsLen > 0 ? (margenFill / rowsLen) : 0; */
+    const suMargen = rowsLen > 0 ? ((total - costo)/total*100) : 0;
 
     // Obtener margen esperado y meta
     const calculatedExpectedMargin = calculateMargin(filters.month, filters.year, filters.city);
@@ -908,24 +913,27 @@ const procesoInicial = useCallback((data) => {
     return gaps;
   };
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    setSelectedFile(file);
 
-    Swal.fire({
-      title: 'Procesando archivo',
-      text: 'Por favor, espera mientras se lee el archivo Excel...',
-      allowOutsideClick: false,
-      showConfirmButton: false,
-      didOpen: () => {
-        Swal.showLoading();
-      }
-    });
+const handleFileChange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
 
-    const reader = new FileReader();
+  setSelectedFile(file);
 
-    reader.onload = (event) => {
+  Swal.fire({
+    title: 'Procesando archivo',
+    text: 'Por favor, espera mientras se lee el archivo Excel...',
+    allowOutsideClick: false,
+    showConfirmButton: false,
+    didOpen: () => {
+      Swal.showLoading();
+    }
+  });
+
+  const reader = new FileReader();
+
+  reader.onload = (event) => {
+    try {
       const data = event.target.result;
       const workbook = XLSX.read(data, { type: 'binary' });
 
@@ -933,6 +941,7 @@ const procesoInicial = useCallback((data) => {
       const workSheet = workbook.Sheets[workSheetName];
 
       const jsonRows = XLSX.utils.sheet_to_json(workSheet);
+
       if (jsonRows.length === 0) {
         Swal.fire({
           icon: 'error',
@@ -944,6 +953,7 @@ const procesoInicial = useCallback((data) => {
         return;
       }
 
+      // Mapeo de columnas
       const columnMapping = {
         "C.O.": "co",
         "Desc. C.O.": "coDesc",
@@ -964,35 +974,82 @@ const procesoInicial = useCallback((data) => {
         "Valor bruto": "valor",
         "Márgen promedio": "margen",
         "Lista de precios": "idListPrice",
-        "Desc. lista de precios": "descLp"
+        "Desc. lista de precios": "descLp",
+        "Costo promedio total": "costoPromedio",
       };
 
-      const transformedRows = jsonRows.map(row => {
+      // Transformar registros del Excel
+      const transformedRows = jsonRows.map((row) => {
         const newRow = {};
+
         for (const originalKey in row) {
           const newKey = columnMapping[originalKey] || originalKey;
-            
-          if (newKey === 'valor' || newKey === 'subtotal') {
+
+          // Convertir valores monetarios
+          if (
+            newKey === 'valor' ||
+            newKey === 'subtotal' ||
+            newKey === 'costoPromedio'
+          ) {
             newRow[newKey] = parseCurrencyToNumber(row[originalKey]);
+
           } else if (newKey === 'date') {
             const formattedDate = parseExcelDate(row[originalKey]);
             newRow[newKey] = formattedDate;
+
           } else if (newKey === 'co') {
             const originalValue = row[originalKey];
-            newRow[newKey] = originalValue !== undefined && originalValue !== null
-              ? String(originalValue).trim().padStart(3, '0')
-              : '';
+
+            newRow[newKey] =
+              originalValue !== undefined && originalValue !== null
+                ? String(originalValue).trim().padStart(3, '0')
+                : '';
+
           } else if (newKey === 'linea') {
             const originalValue = String(row[originalKey] || '').trim();
-            newRow[newKey] = originalValue.replace(/^\d{4}\s*-\s*/, '').trim();
-          } else if (newKey === 'vendedor' || newKey === 'typeClient' || newKey === 'proveedor') {
+
+            newRow[newKey] = originalValue
+              .replace(/^\d{4}\s*-\s*/, '')
+              .trim();
+
+          } else if (
+            newKey === 'vendedor' ||
+            newKey === 'typeClient' ||
+            newKey === 'proveedor'
+          ) {
             const originalValue = String(row[originalKey] || '');
-            newRow[newKey] = originalValue.trim().replace(/\s+/g, ' ');
+
+            newRow[newKey] = originalValue
+              .trim()
+              .replace(/\s+/g, ' ');
+
           } else {
             newRow[newKey] = row[originalKey];
           }
         }
 
+        // ==========================================
+        // CÁLCULO DEL MARGEN INDIVIDUAL
+        // ==========================================
+
+        const valorBruto = Number(newRow.valor) || 0;
+        const costoPromedio = Number(newRow.costoPromedio) || 0;
+
+        if (valorBruto !== 0) {
+          // Margen individual de cada registro
+          newRow.margen =
+            ((valorBruto - costoPromedio) / valorBruto) * 100;
+
+          // Margen ponderado por el valor bruto
+          newRow.margenPonderado =
+            newRow.margen * valorBruto;
+
+        } else {
+          newRow.margen = 0;
+          newRow.margenPonderado = 0;
+        }
+
+        // Normalizar fecha
         if (typeof normalizeDate === 'function') {
           newRow.parsedDate = normalizeDate(newRow.date);
         } else {
@@ -1002,8 +1059,10 @@ const procesoInicial = useCallback((data) => {
         return newRow;
       });
 
+      // Guardar registros transformados
       setRawSalesData(transformedRows);
 
+      // Vendedores excluidos
       const excludedSellers = [
         'CEBALLOS ARISTIZABAL IVAN ORLANDO',
         'CEBALLOS DE BRAVO BERTHA LUCIA'
@@ -1013,37 +1072,98 @@ const procesoInicial = useCallback((data) => {
         item => !excludedSellers.includes(item.vendedor)
       );
 
+      // Guardar información inicial
       setSalesData(initialFilteredRows);
       setSalesRowsCount(initialFilteredRows.length);
-      setCurrentPage(1); 
+      setCurrentPage(1);
 
-      const allUniqueSellers = [...new Set(transformedRows.map(item => item.vendedor).filter(Boolean))];
-      const defaultSelectedSellers = allUniqueSellers.filter(seller => !excludedSellers.includes(seller));
+      // Obtener vendedores únicos
+      const allUniqueSellers = [
+        ...new Set(
+          transformedRows
+            .map(item => item.vendedor)
+            .filter(Boolean)
+        )
+      ];
 
-      const uniqueLines = [...new Set(transformedRows.map(item => item.linea).filter(Boolean))];
-      const uniqueCities = [...new Set(transformedRows.map(item => item.co).filter(Boolean))];
-      const uniqueClientTypes = [...new Set(transformedRows.map(item => item.typeClient).filter(Boolean))];
-      const uniqueSupplier = [...new Set(transformedRows.map(item => item.proveedor).filter(Boolean))];
-      const uniqueListPrice = [...new Set(transformedRows.map(item => item.descLp).filter(Boolean))];
-        
-      const uniqueYears = [...new Set(transformedRows.map(item => {
-        if (!item.date) return null;
-          
-        if (typeof item.date === 'string' && item.date.includes('/')) {
-          const parts = item.date.split('/');
-          return parts.length === 3 ? parts[2] : null;
-        }
+      const defaultSelectedSellers = allUniqueSellers.filter(
+        seller => !excludedSellers.includes(seller)
+      );
 
-        const parsedDate = new Date(item.date);
-        if (!isNaN(parsedDate.getTime())) {
-          return String(parsedDate.getFullYear());
-        }
+      // Obtener líneas únicas
+      const uniqueLines = [
+        ...new Set(
+          transformedRows
+            .map(item => item.linea)
+            .filter(Boolean)
+        )
+      ];
 
-        return null;
-      }).filter(Boolean))].sort((a, b) => b - a);
-        
+      // Obtener centros de operación únicos
+      const uniqueCities = [
+        ...new Set(
+          transformedRows
+            .map(item => item.co)
+            .filter(Boolean)
+        )
+      ];
+
+      // Obtener tipos de clientes únicos
+      const uniqueClientTypes = [
+        ...new Set(
+          transformedRows
+            .map(item => item.typeClient)
+            .filter(Boolean)
+        )
+      ];
+
+      // Obtener proveedores únicos
+      const uniqueSupplier = [
+        ...new Set(
+          transformedRows
+            .map(item => item.proveedor)
+            .filter(Boolean)
+        )
+      ];
+
+      // Obtener listas de precios únicas
+      const uniqueListPrice = [
+        ...new Set(
+          transformedRows
+            .map(item => item.descLp)
+            .filter(Boolean)
+        )
+      ];
+
+      // Obtener años únicos
+      const uniqueYears = [
+        ...new Set(
+          transformedRows.map(item => {
+            if (!item.date) return null;
+
+            if (
+              typeof item.date === 'string' &&
+              item.date.includes('/')
+            ) {
+              const parts = item.date.split('/');
+              return parts.length === 3 ? parts[2] : null;
+            }
+
+            const parsedDate = new Date(item.date);
+
+            if (!isNaN(parsedDate.getTime())) {
+              return String(parsedDate.getFullYear());
+            }
+
+            return null;
+          }).filter(Boolean)
+        )
+      ].sort((a, b) => Number(b) - Number(a));
+
+      // Meses
       const uniqueMonth = mesesConNumero.map(m => m.nombre);
 
+      // Opciones de filtros
       setFilterOptions({
         sellers: allUniqueSellers,
         lines: uniqueLines,
@@ -1055,29 +1175,50 @@ const procesoInicial = useCallback((data) => {
         listPrice: uniqueListPrice,
       });
 
+      // Año y mes actuales
       const today = new Date();
+
       const currentYearStr = String(today.getFullYear());
-      const currentMonthNumStr = String(today.getMonth() + 1).padStart(2, '0');
-        
-      const currentMonthObj = mesesConNumero.find(m => String(m.numero).padStart(2, '0') === currentMonthNumStr);
-      const currentMonthName = currentMonthObj ? currentMonthObj.nombre : null;
 
-      const defaultYear = uniqueYears.includes(currentYearStr) ? currentYearStr : (uniqueYears[0] || '');
-      const defaultMonthName = (currentMonthName && uniqueMonth.includes(currentMonthName))
-        ? currentMonthName
-        : (uniqueMonth[0] || '');
+      const currentMonthNumStr = String(
+        today.getMonth() + 1
+      ).padStart(2, '0');
 
+      const currentMonthObj = mesesConNumero.find(
+        m => String(m.numero).padStart(2, '0') === currentMonthNumStr
+      );
+
+      const currentMonthName = currentMonthObj
+        ? currentMonthObj.nombre
+        : null;
+
+      const defaultYear = uniqueYears.includes(currentYearStr)
+        ? currentYearStr
+        : (uniqueYears[0] || '');
+
+      const defaultMonthName =
+        currentMonthName && uniqueMonth.includes(currentMonthName)
+          ? currentMonthName
+          : (uniqueMonth[0] || '');
+
+      // Establecer filtros predeterminados
       setFilters(prev => ({
         ...prev,
         seller: defaultSelectedSellers,
         year: defaultYear || prev.year,
-        month: defaultMonthName ? [defaultMonthName] : prev.month
+        month: defaultMonthName
+          ? [defaultMonthName]
+          : prev.month
       }));
 
+      // Calcular indicadores iniciales
       const initialKpis = calculateKPIs(initialFilteredRows);
       setKpiData(initialKpis);
 
-      // 🎯 DETECCIÓN DE DIAS SIN REGISTROS (2 O MÁS DÍAS)
+      // ==========================================
+      // DETECCIÓN DE DÍAS SIN REGISTROS
+      // ==========================================
+
       const dateGaps = detectDateGaps(transformedRows);
 
       if (dateGaps.length > 0) {
@@ -1085,9 +1226,13 @@ const procesoInicial = useCallback((data) => {
           <p style="text-align: left; font-size: 0.9rem; margin-bottom: 8px;">
             Se encontraron lapsos de 2 o más días consecutivos sin movimientos en la información cargada:
           </p>
+
           <ul style="text-align: left; font-size: 0.85rem; max-height: 180px; overflow-y: auto; padding-left: 20px;">
-            ${dateGaps.map(gap => `<li><strong>${gap.interval}</strong> (${gap.missingDays} días sin datos)</li>`).join('')}
+            ${dateGaps.map(gap =>
+              `<li><strong>${gap.interval}</strong> (${gap.missingDays} días sin datos)</li>`
+            ).join('')}
           </ul>
+
           <p style="text-align: left; font-size: 0.85rem; font-weight: bold; margin-top: 10px; color: #374151;">
             ¿Deseas continuar procesando el archivo o cancelar para cargar uno nuevo?
           </p>
@@ -1106,28 +1251,47 @@ const procesoInicial = useCallback((data) => {
           allowEscapeKey: false
         }).then((result) => {
           if (!result.isConfirmed) {
-            // ❌ El usuario decidió CANCELAR y volver a cargar:
-            // Limpiamos los estados creados para obligar a cargar de nuevo
             setSelectedFile(null);
             setRawSalesData([]);
             setSalesData([]);
             setSalesRowsCount(0);
-            
-            // Si tienes una referencia al input de tipo file, reseteamos su valor
+
             if (e.target) {
               e.target.value = '';
             }
           }
         });
+
       } else {
         setTimeout(() => {
-          Swal.close(); 
-        }, 800); 
+          Swal.close();
+        }, 800);
       }
-    };
 
-    reader.readAsBinaryString(file);
+    } catch (error) {
+      console.error('Error al procesar el archivo Excel:', error);
+
+      Swal.fire({
+        icon: 'error',
+        title: 'Error al procesar el archivo',
+        text: 'No fue posible leer o transformar la información del Excel. Verifica las columnas e inténtalo nuevamente.',
+        confirmButtonColor: '#dc2626',
+      });
+    }
   };
+
+  reader.onerror = () => {
+    Swal.fire({
+      icon: 'error',
+      title: 'Error de lectura',
+      text: 'No fue posible leer el archivo seleccionado.',
+      confirmButtonColor: '#dc2626',
+    });
+  };
+
+  reader.readAsBinaryString(file);
+};
+
 
   // Detecta automáticamente si es texto de Excel (DD/MM/YYYY), string de DB (YYYY-MM-DD...) o Date
   const normalizeDate = (rawDate) => {
@@ -1410,6 +1574,7 @@ useEffect(() => {
     ];
 
     const salesByMonth = {};
+    const costoByMonth = {};
     const budgetByMonth = {};
 
     // 1. Procesar Ventas (Acumula por índice 0-11)
@@ -1422,7 +1587,9 @@ useEffect(() => {
           if (String(rowYear) === String(selectedYear)) {
             const rowMonth = parseInt(parts[1], 10) - 1; // Base 0 (0-11)
             const val = Number(row.valor) || 0;
+            const cost = Number(row.costoPromedio) || 0;
             salesByMonth[rowMonth] = (salesByMonth[rowMonth] || 0) + val;
+            costoByMonth[rowMonth] = (costoByMonth[rowMonth] || 0) + cost;
           }
         }
       });
@@ -1573,6 +1740,7 @@ useEffect(() => {
     ];
 
     const salesByCo = {};
+    const costoByCo = {};
     const marginSumByCo = {};   // Acumula la suma de % de margen
     const marginCountByCo = {}; // Acumula la cantidad de registros por C.O.
     const budgetByCo = {};
@@ -1673,12 +1841,18 @@ useEffect(() => {
             // Valor de la venta (Subtotal o Venta)
             const valor = parseCurrency(row['Valor subtotal'] || row.valor || row.subtotal);
 
+            //costo promedio
+            const costo = Number(row['Costo promedio total'] || row.costo || row.costoPromedio);
+
             // Margen
             const rawMargen = row['Márgen promedio'] ?? row['Margen promedio'] ?? row.margen ?? '0';
             const margenPct = parseFloat(String(rawMargen).replace(',', '.')) || 0;
 
             // Acumulado de ventas totales $
             salesByCo[coKey] = (salesByCo[coKey] || 0) + valor;
+
+            // Acumulado de costo totales $
+            costoByCo[coKey] = (costoByCo[coKey] || 0) + parseFloat(costo);
 
             // Acumulado de la suma de márgenes y conteo de registros
             marginSumByCo[coKey] = (marginSumByCo[coKey] || 0) + margenPct;
@@ -1706,10 +1880,12 @@ useEffect(() => {
     return nombresCo.map(co => {
       const totalVentas = Math.round(salesByCo[co] || 0);
 
+      const totalCosto = Math.round(costoByCo[co] || 0);
+
       // Promedio simple del margen = (Suma de Márgenes) / (Número de Registros)
       const totalMarginSum = marginSumByCo[co] || 0;
       const totalCount = marginCountByCo[co] || 0;
-      const margenPromedioPct = totalCount > 0 ? (totalMarginSum / totalCount) : 0;
+      const margenPromedioPct = totalCount > 0 ? ((totalVentas - totalCosto) / totalVentas * 100) : 0;
 
       const metaPresupuesto = budgetByCo[co] || 0;
       const metaRentabilidad = expectedMarginByCo[co] || 27;
@@ -1745,6 +1921,7 @@ useEffect(() => {
     ];
 
     const salesByMonth = {};
+    const costoByMonth = {};
     const utilityByMonth = {};
     const budgetByMonth = {};
     const expectedMarginByMonth = {};
@@ -1797,9 +1974,11 @@ useEffect(() => {
         if (year && String(year) === String(selectedYear)) {
           if (monthIndex >= 0 && monthIndex <= 11) {
             const valor = Number(row.valor || row.subtotal) || 0;
+            const costo = Number(row.costo || row.costoPromedio) || 0;
             const margenPct = parseFloat(String(row.margen || '0').replace(',', '.')) || 0;
 
             salesByMonth[monthIndex] = (salesByMonth[monthIndex] || 0) + valor;
+            costoByMonth[monthIndex] = (costoByMonth[monthIndex] || 0) + costo;
             utilityByMonth[monthIndex] = (utilityByMonth[monthIndex] || 0) + (valor * (margenPct / 100));
           }
         }
@@ -1830,9 +2009,10 @@ useEffect(() => {
       const fullName = nombresMesesLargos[index];
 
       const totalVentas = Math.round(salesByMonth[index] || 0);
+      const totalCosto = Math.round(costoByMonth[index] || 0);
       const totalUtilidad = utilityByMonth[index] || 0;
 
-      const margenRealPct = totalVentas > 0 ? (totalUtilidad / totalVentas) * 100 : 0;
+      const margenRealPct = totalVentas > 0 ? ((totalVentas - totalCosto) / totalVentas) * 100 : 0;
 
       const metaPresupuesto = Math.round(budgetByMonth[fullName] || 0);
       const metaRentabilidad = expectedMarginByMonth[fullName] || 27;
@@ -1896,6 +2076,7 @@ useEffect(() => {
     });
 
     const salesBySeller = {};
+    const costoBySeller = {};
     const utilityBySeller = {};
     const budgetBySeller = {};
 
@@ -1921,9 +2102,11 @@ useEffect(() => {
         ).trim().toUpperCase();
 
         const montoVenta = Number(row.valor || row.subtotal || row.monto) || 0;
+        const costoVenta = Number(row.costo || row.costoPromedio) || 0;
         const valMargenPct = parseFloat(String(row.margen || '0').replace(',', '.')) || 0;
 
         salesBySeller[sellerName] = (salesBySeller[sellerName] || 0) + montoVenta;
+        costoBySeller[sellerName] = (costoBySeller[sellerName] || 0) + costoVenta;
         // Utilidad real = Venta * (% Margen / 100)
         utilityBySeller[sellerName] = (utilityBySeller[sellerName] || 0) + (montoVenta * (valMargenPct / 100));
       });
@@ -1952,12 +2135,16 @@ useEffect(() => {
     return allSellers
       .map(seller => {
         const ventas = Math.round(salesBySeller[seller] || 0);
+        const costo = Math.round(costoBySeller[seller] || 0);
         const presupuesto = Math.round(budgetBySeller[seller] || 0);
         const utilidadTotal = utilityBySeller[seller] || 0;
 
         // Margen Ponderado Real: (Utilidad Total / Ventas Totales) * 100
-        const rentabilidad = ventas > 0 
+        /* const rentabilidad = ventas > 0 
           ? Number(((utilidadTotal / ventas) * 100).toFixed(1)) 
+          : 0; */
+        const rentabilidad = ventas > 0 
+          ? ((ventas - costo) / ventas * 100).toFixed(2) 
           : 0;
 
         return {
@@ -2004,6 +2191,7 @@ useEffect(() => {
     });
 
     const salesByLine = {};
+    const costoByLine = {};
     const utilityByLine = {};
     const budgetByLine = {};
 
@@ -2031,9 +2219,11 @@ useEffect(() => {
         ).trim().toUpperCase();
 
         const montoVenta = Number(row.valor || row.subtotal || row.monto) || 0;
+        const costoVenta = Number(row.costo || row.costoPromedio) || 0;
         const valMargenPct = parseFloat(String(row.margen || '0').replace(',', '.')) || 0;
 
         salesByLine[lineName] = (salesByLine[lineName] || 0) + montoVenta;
+        costoByLine[lineName] = (costoByLine[lineName] || 0) + costoVenta;
         
         // Acumular Utilidad Monetaria Real = Venta * (% Margen / 100)
         utilityByLine[lineName] = (utilityByLine[lineName] || 0) + (montoVenta * (valMargenPct / 100));
@@ -2070,19 +2260,20 @@ useEffect(() => {
     return allLines
       .map(line => {
         const ventas = Math.round(salesByLine[line] || 0);
+        const costo = Math.round(costoByLine[line] || 0);
         const presupuesto = Math.round(budgetByLine[line] || 0);
         const utilidadTotal = utilityByLine[line] || 0;
 
         // Cálculo del Margen Ponderado Real: (Utilidad Total / Ventas Totales) * 100
         const rentabilidad = ventas > 0 
-          ? ((utilidadTotal / ventas) * 100).toFixed(1) 
+          ? (ventas-costo)/ventas * 100 
           : '0.0';
 
         return {
           name: line,
           Ventas: ventas,
           Presupuesto: presupuesto,
-          rentabilidad: rentabilidad
+          rentabilidad: rentabilidad/* Number(rentabilidad.toFixed(2)) */
         };
       })
       .sort((a, b) => b.Ventas - a.Ventas);
@@ -2124,7 +2315,7 @@ useEffect(() => {
     </text>
   );
 
-  //funcion para reemplazar crear nuevos registros de ventas.
+  //funcion para crear nuevos registros de ventas.
   const handleCreateSales = (e) => {
     e.preventDefault();
     if(rawSalesData.length > 0){
@@ -2411,7 +2602,17 @@ useEffect(() => {
                 }));
               }
             }}
-            placeholder={filters.seller && filters.seller.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            placeholder={
+              !filters.seller || filters.seller.length === 0
+                ? 'Buscar...'
+                : filters.seller.length === filterOptions.sellers.length
+                ? 'Todos los vendedores'
+                : filters.seller.length >= 1
+                ? filters.seller[0].length > 23
+                  ? `${filters.seller[0].slice(0, 23)}...`
+                  : filters.seller[0]
+                : 'Buscar...'
+            }
             styles={customSelectStyles}
           />
         </div>
@@ -2458,7 +2659,17 @@ useEffect(() => {
                 }));
               }
             }}
-            placeholder={filters.line && filters.line.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            placeholder={
+              !filters.line || filters.line.length === 0
+                ? 'Buscar...'
+                : filters.line.length === filterOptions.lines.length
+                ? 'Todos las líneas'
+                : filters.line.length >= 1
+                ? filters.line[0].length > 23
+                  ? `${filters.line[0].slice(0, 23)}...`
+                  : filters.line[0]
+                : 'Buscar...'
+            }
             styles={customSelectStyles}
           />
         </div>
@@ -2505,7 +2716,13 @@ useEffect(() => {
                 }));
               }
             }}
-            placeholder={filters.city && filters.city.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            placeholder={
+              !filters.city || filters.city.length === 0
+                ? 'Buscar...'
+                : filters.city.length === filterOptions.cities.length
+                ? 'Todos los C.O.'
+                : filters.city.slice(0, 6).map(item => item.length > 20 ? `${item.slice(0, 20)}...` : item).join(', ')
+            }
             styles={customSelectStyles}
           />
         </div>
@@ -2553,6 +2770,39 @@ useEffect(() => {
               }
             }}
             placeholder={filters.clientType && filters.clientType.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            placeholder={
+              !filters.clientType || filters.clientType.length === 0
+                ? 'Buscar...'
+                : filters.clientType.length === filterOptions.clientTypes.length
+                ? 'Todas los tipos de clientes'
+                : (() => {
+                    let text = '';
+                    for (let i = 0; i < filters.clientType.length; i++) {
+                      const item = filters.clientType[i];
+                      const prefix = text ? `${text}, ` : '';
+
+                      // Si el elemento cabe completo dentro de los 23 caracteres
+                      if ((prefix + item).length <= 23) {
+                        text = prefix + item;
+                      } else {
+                        // Si no cabe completo, intentamos mostrar al menos las primeras 3 letras
+                        const availableSpace = 23 - prefix.length;
+                        
+                        if (availableSpace >= 3) {
+                          // Si hay espacio para 3 o más letras del nuevo elemento, las tomamos
+                          return `${prefix}${item.slice(0, Math.max(3, availableSpace))}...`;
+                        } else if (text) {
+                          // Si ya no hay espacio ni para 3 letras, dejamos lo acumulado previamente
+                          return `${text}...`;
+                        } else {
+                          // Si es el primer elemento y mide más de 23 caracteres
+                          return `${item.slice(0, 23)}...`;
+                        }
+                      }
+                    }
+                    return text;
+                  })()
+            }
             styles={customSelectStyles}
           />
         </div>
@@ -2599,7 +2849,17 @@ useEffect(() => {
                 }));
               }
             }}
-            placeholder={filters.supplier && filters.supplier.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            placeholder={
+              !filters.supplier || filters.supplier.length === 0
+                ? 'Buscar...'
+                : filters.supplier.length === filterOptions.suppliers.length
+                ? 'Todos los proveedores'
+                : filters.supplier.length >= 1
+                  ? filters.supplier[0].length > 23
+                    ? `${filters.supplier[0].slice(0, 23)}...`
+                    : filters.supplier[0]
+                  : 'CON FILTRO'
+            }
             styles={customSelectStyles}
           />
         </div>
@@ -2646,7 +2906,39 @@ useEffect(() => {
                 }));
               }
             }}
-            placeholder={filters.listPrice && filters.listPrice.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            placeholder={
+              !filters.listPrice || filters.listPrice.length === 0
+                ? 'Buscar...'
+                : filters.listPrice.length === filterOptions.listPrice.length
+                ? 'Todas las listas'
+                : (() => {
+                    let text = '';
+                    for (let i = 0; i < filters.listPrice.length; i++) {
+                      const item = filters.listPrice[i];
+                      const prefix = text ? `${text}, ` : '';
+
+                      // Si el elemento cabe completo dentro de los 23 caracteres
+                      if ((prefix + item).length <= 23) {
+                        text = prefix + item;
+                      } else {
+                        // Si no cabe completo, intentamos mostrar al menos las primeras 3 letras
+                        const availableSpace = 23 - prefix.length;
+                        
+                        if (availableSpace >= 3) {
+                          // Si hay espacio para 3 o más letras del nuevo elemento, las tomamos
+                          return `${prefix}${item.slice(0, Math.max(3, availableSpace))}...`;
+                        } else if (text) {
+                          // Si ya no hay espacio ni para 3 letras, dejamos lo acumulado previamente
+                          return `${text}...`;
+                        } else {
+                          // Si es el primer elemento y mide más de 23 caracteres
+                          return `${item.slice(0, 23)}...`;
+                        }
+                      }
+                    }
+                    return text;
+                  })()
+            }
             styles={customSelectStyles}
           />
         </div>
@@ -2697,7 +2989,39 @@ useEffect(() => {
                 }));
               }
             }}
-            placeholder={filters.month && filters.month.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            placeholder={
+              !filters.month || filters.month.length === 0
+                ? 'Buscar...'
+                : filters.month.length === filterOptions.months.length
+                ? 'Todas los meses'
+                : (() => {
+                    let text = '';
+                    for (let i = 0; i < filters.month.length; i++) {
+                      const item = filters.month[i];
+                      const prefix = text ? `${text}, ` : '';
+
+                      // Si el elemento cabe completo dentro de los 23 caracteres
+                      if ((prefix + item).length <= 23) {
+                        text = prefix + item;
+                      } else {
+                        // Si no cabe completo, intentamos mostrar al menos las primeras 3 letras
+                        const availableSpace = 23 - prefix.length;
+                        
+                        if (availableSpace >= 3) {
+                          // Si hay espacio para 3 o más letras del nuevo elemento, las tomamos
+                          return `${prefix}${item.slice(0, Math.max(3, availableSpace))}...`;
+                        } else if (text) {
+                          // Si ya no hay espacio ni para 3 letras, dejamos lo acumulado previamente
+                          return `${text}...`;
+                        } else {
+                          // Si es el primer elemento y mide más de 23 caracteres
+                          return `${item.slice(0, 23)}...`;
+                        }
+                      }
+                    }
+                    return text;
+                  })()
+            }
             styles={customSelectStyles}
           />
         </div>
@@ -2751,111 +3075,6 @@ useEffect(() => {
 
         {/* Desde aqui comienzan los graficos */}
         <div className="row row-cols-1 row-cols-md-2 g-4 mb-2">
-        {/* Grafico comparativo por mes */}
-          {/* {(filters.month.length === 0 ||  filters.month.length > 1) &&
-            <div className="col">
-              <div className={`panel rounded shadow-sm ${isMobile ? 'p-0' : 'p-3'}`}>
-                <h5 className="small fw-bold mb-3">Comparativa Mensual de Ventas</h5>
-                <div style={{ width: '100%', height: '380px' }}>
-                  {salesData.length === 0 ? (
-                    <div className="h-100 d-flex align-items-center justify-content-center rounded small">
-                      Sin datos - Cargue un archivo
-                    </div>
-                  ) : (() => {
-                    // 1. Obtenemos los datos filtrados con ventas > 0
-                    const chartData = getMonthCompareData(salesData).filter(
-                      (item) => Number(item.Ventas) > 0
-                    );
-
-                    // 2. Calculamos la suma total para sacar la proporción % de cada mes
-                    const totalVentas = chartData.reduce(
-                      (acc, item) => acc + Number(item.Ventas), 
-                      0
-                    );
-
-                    // 3. Inyectamos el porcentaje calculado en el array de datos
-                    const dataWithPercentage = chartData.map((item) => {
-                      const val = Number(item.Ventas);
-                      const pct = totalVentas > 0 ? ((val / totalVentas) * 100).toFixed(1) : 0;
-                      return {
-                        ...item,
-                        porcentaje: pct, // Ej: "18.5"
-                      };
-                    });
-
-                    return (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart
-                          data={dataWithPercentage}
-                          margin={{ top: 20, right: 30, left: 20, bottom: 0 }}
-                        >
-                          <defs>
-                            <linearGradient id="colorVentas" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#4e73df" stopOpacity={0.3}/>
-                              <stop offset="95%" stopColor="#4e73df" stopOpacity={0}/>
-                            </linearGradient>
-                          </defs>
-                          
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--line, #f0f0f0)" />
-                          <XAxis dataKey="name" stroke="var(--muted, #6c757d)" fontSize={12} />
-                          <YAxis 
-                            stroke="var(--muted, #6c757d)" 
-                            fontSize={12} 
-                            tickFormatter={(v) => `$${(v / 1000000)}M`} 
-                          />
-                          
-                          <Tooltip 
-                            content={({ active, payload, label }) => {
-                              if (active && payload && payload.length) {
-                                const data = payload[0].payload;
-                                return (
-                                  <div 
-                                    className="p-2 shadow-sm rounded border"
-                                    style={{ 
-                                      backgroundColor: 'var(--panel, #fff)', 
-                                      borderColor: 'var(--line, #e0e0e0)',
-                                      fontSize: '0.85rem'
-                                    }}
-                                  >
-                                    <p className="fw-bold mb-1" style={{ color: 'var(--ink, #0f172a)' }}>
-                                      {label}
-                                    </p>
-                                    <p className="mb-0" style={{ color: '#4e73df' }}>
-                                      Ventas: <strong>${Number(data.Ventas).toLocaleString('es-CO')}</strong>
-                                    </p>
-                                    <p className="mb-0 small" style={{ color: '#6c757d'}}>
-                                      Participación: <strong>{data.porcentaje}%</strong> del total
-                                    </p>
-                                  </div>
-                                );
-                              }
-                              return null;
-                            }}
-                          />
-                          
-                          <Area 
-                            type="monotone" 
-                            dataKey="Ventas" 
-                            stroke="#4e73df" 
-                            strokeWidth={3}
-                            fillOpacity={1} 
-                            fill="url(#colorVentas)" 
-                          >
-                            <LabelList 
-                              dataKey="porcentaje" 
-                              position="top" 
-                              formatter={(val) => `${val}%`}
-                              style={{ fill: 'var(--muted, #6c757d)', fontSize: '11px', fontWeight: 'bold' }}
-                            />
-                          </Area>
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    );
-                  })()}
-                </div>
-              </div>
-            </div>
-          } */}
   
           {/* Grafico ventas por rentabilidad (margen) */}
           <div className="col">
@@ -2910,159 +3129,162 @@ useEffect(() => {
                 
                 const maxScale = (maxGlobalVal > 0 ? maxGlobalVal : 1) * 1.15;
 
-                // 3. Mapeo y procesamiento de los indicadores
-                const tableData = rawRankingData.map((item) => {
-                  const ventas = Number(item.Ventas) || 0;
-                  const presupuesto = Number(item.Presupuesto) || 0;
-                  const rentabilidad = Number(item.rentabilidad || item.margen) || 0;
+                // 3. Mapeo, filtrado de ventas > 0 y procesamiento de los indicadores
+                const tableData = rawRankingData
+                  .filter((item) => (Number(item.Ventas) || 0) > 0)
+                  .map((item) => {
+                    const ventas = Number(item.Ventas) || 0;
+                    const presupuesto = Number(item.Presupuesto) || 0;
+                    const rentabilidad = Number(item.rentabilidad || item.margen) || 0;
 
-                  const cumplimiento = presupuesto > 0 ? (ventas / presupuesto) * 100 : 0;
-                  const pctVentaBarra = Math.min((ventas / maxScale) * 100, 100);
-                  const pctMetaBarra = Math.min((presupuesto / maxScale) * 100, 100);
+                    const cumplimiento = presupuesto > 0 ? (ventas / presupuesto) * 100 : 0;
+                    const pctVentaBarra = Math.min((ventas / maxScale) * 100, 100);
+                    const pctMetaBarra = Math.min((presupuesto / maxScale) * 100, 100);
 
-                  return {
-                    ...item,
-                    ventas,
-                    presupuesto,
-                    cumplimiento,
-                    rentabilidad,
-                    pctVentaBarra,
-                    pctMetaBarra
-                  };
-                });
+                    return {
+                      ...item,
+                      ventas,
+                      presupuesto,
+                      cumplimiento,
+                      rentabilidad,
+                      pctVentaBarra,
+                      pctMetaBarra
+                    };
+                  });
 
                 return (
-                    <div 
+                  <div 
+                    style={{ 
+                      maxHeight: '398px', 
+                      overflowY: 'auto', 
+                      overflowX: isMobile ? 'auto' : 'hidden',
+                      WebkitOverflowScrolling: 'touch'
+                    }}
+                  >
+                    <table 
+                      className="table-wrap table-responsive align-middle mb-0"
                       style={{ 
-                        maxHeight: '398px', 
-                        overflowY: 'auto', 
-                        overflowX: isMobile ? 'auto' : 'hidden',
-                        WebkitOverflowScrolling: 'touch'
+                        minWidth: isMobile ? '600px' : '100%' // Asegura que las barras mantengan su ancho en mobile
                       }}
                     >
-                      <table 
-                        className="table-wrap table-responsive align-middle mb-0"
-                        style={{ 
-                          minWidth: isMobile ? '600px' : '100%' // Asegura que las barras mantengan su ancho en mobile
-                        }}
-                      >
-                        <thead>
-                          <tr 
-                            className="fw-bold border-bottom" 
-                            style={{ fontSize: '0.8rem', borderColor: 'var(--bs-border-color)' }}
-                          >
-                            <th scope="col" style={{ width: isMobile ? '120px' : '25%' }} className="ps-1">
-                              Vendedor
-                            </th>
-                            <th scope="col" style={{ width: isMobile ? '220px' : '35%' }}>
-                              Ventas / meta
-                            </th>
-                            <th scope="col" style={{ width: isMobile ? '140px' : '20%' }} className="text-center">
-                              Cumplimiento
-                            </th>
-                            <th scope="col" style={{ width: isMobile ? '160px' : '20%' }} className="text-center pe-1">
-                              Rentabilidad
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {tableData.map((row, index) => {
-                            const isSuccess = row.cumplimiento >= 100;
-                            const isWarning = row.cumplimiento >= 80 && row.cumplimiento < 100;
+                      <thead>
+                        <tr 
+                          className="fw-bold border-bottom" 
+                          style={{ fontSize: '0.8rem', borderColor: 'var(--bs-border-color)' }}
+                        >
+                          <th scope="col" style={{ width: isMobile ? '120px' : '25%' }} className="ps-1">
+                            Vendedor
+                          </th>
+                          <th scope="col" style={{ width: isMobile ? '220px' : '35%' }}>
+                            Ventas / meta
+                          </th>
+                          <th scope="col" style={{ width: isMobile ? '140px' : '20%' }} className="text-center">
+                            Cumplimiento
+                          </th>
+                          <th scope="col" style={{ width: isMobile ? '160px' : '20%' }} className="text-center pe-1">
+                            Rentabilidad
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tableData.map((row, index) => {
+                          const isSuccess = row.cumplimiento >= 100;
+                          const isWarning = row.cumplimiento >= 80 && row.cumplimiento < 100;
 
-                            // Color del punto de semáforo
-                            const statusColor = isSuccess ? '#10b981' : isWarning ? '#f97316' : '#ef4444';
+                          // Color del punto de semáforo
+                          const statusColor = isSuccess ? '#10b981' : isWarning ? '#e2e517' : '#ef4444';
 
-                            return (
-                              <tr 
-                                key={`seller-row-${index}`}
-                                className="border-bottom"
-                                style={{ borderColor: 'var(--bs-border-color-translucent, rgba(127,127,127,0.15))' }}
-                              >
-                                {/* 1. Vendedor */}
-                                <td className="ps-1 fw-bold" style={{ fontSize: '0.72rem' }}>
-                                  {row.name}
-                                </td>
+                          return (
+                            <tr 
+                              key={`seller-row-${index}`}
+                              className="border-bottom"
+                              style={{ borderColor: 'var(--bs-border-color-translucent, rgba(127,127,127,0.15))' }}
+                            >
+                              {/* 1. Vendedor */}
+                              <td className="ps-1 fw-bold" style={{ fontSize: '0.72rem' }}>
+                                {row.name}
+                              </td>
 
-                                {/* 2. Ventas / Meta (Barra dual) */}
-                                <td className="py-2">
-                                  <div className="d-flex align-items-center justify-content-between mb-1" style={{ fontSize: '0.8rem' }}>
-                                    <span className="fw-bold ms-0">${row.ventas > 1000000 ? (row.ventas / 1000000).toFixed(0) : (row.ventas / 1000000).toFixed(0)} M</span>
-                                    <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                                      Meta ${(row.presupuesto / 1000000).toFixed(0)} M
+                              {/* 2. Ventas / Meta (Barra dual) */}
+                              <td className="py-2">
+                                <div className="d-flex align-items-center justify-content-between mb-1" style={{ fontSize: '0.8rem' }}>
+                                  <span className="fw-bold ms-0">${row.ventas > 1000000 ? (row.ventas / 1000000).toFixed(1) : (row.ventas / 1000000).toFixed(1)} M</span>
+                                  <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                                    Meta ${(row.presupuesto / 1000000).toFixed(0)} M
+                                  </span>
+                                </div>
+
+                                {/* Track de la barra */}
+                                <div 
+                                  className="position-relative rounded-pill overflow-visible" 
+                                  style={{ height: '8px', border: '#334155 solid 2px', width: '100%' }}
+                                >
+                                  {/* Barra de Ventas Realizadas */}
+                                  <div 
+                                    className="rounded-pill" 
+                                    style={{ 
+                                      height: '100%', 
+                                      width: `${row.pctVentaBarra}%`, 
+                                      backgroundColor: statusColor,
+                                      transition: 'width 0.4s ease-in-out'
+                                    }} 
+                                  />
+
+                                  {/* Marcador Vertical de la Meta */}
+                                  {row.presupuesto > 0 && (
+                                    <div 
+                                      className="position-absolute top-50 translate-middle-y" 
+                                      style={{ 
+                                        left: `${row.pctMetaBarra}%`, 
+                                        height: '14px', 
+                                        width: '2px', 
+                                        backgroundColor: 'var(--bs-body-color, #ffffff)',
+                                        boxShadow: '0 0 4px rgba(0, 0, 0, 0.4)',
+                                        zIndex: 2
+                                      }} 
+                                    />
+                                  )}
+                                </div>
+                              </td>
+
+                              {/* 3. Cumplimiento */}
+                              <td className="text-center">
+                                <span className="fw-bold" style={{ fontSize: '0.82rem' }}>
+                                  {row.cumplimiento.toFixed(1).replace('.', ',')}%
+                                </span>
+                                <span style={{ color: statusColor, fontSize: '1rem', lineHeight: 1 }}>●</span>
+                              </td>
+
+                              {/* 4. Rentabilidad */}
+                              <td className="pe-1">
+                                <div className="d-flex flex-column align-items-center justify-content-center">
+                                  <div>
+                                    <span className="fw-bold" style={{ fontSize: '0.82rem' }}>
+                                      {row.rentabilidad && row.rentabilidad.toFixed(1).replace('.', ',')}%
+                                      {/* {row.rentabilidad && row.rentabilidad}% */}
                                     </span>
                                   </div>
-
-                                  {/* Track de la barra */}
                                   <div 
-                                    className="position-relative rounded-pill overflow-visible" 
-                                    style={{ height: '8px', border: '#334155 solid 2px', width: '100%' }}
+                                    className="rounded-pill w-75" 
+                                    style={{ height: '8px', border: '#334155 solid 2px' }}
                                   >
-                                    {/* Barra Azul de Ventas Realizadas */}
                                     <div 
                                       className="rounded-pill" 
                                       style={{ 
                                         height: '100%', 
-                                        width: `${row.pctVentaBarra}%`, 
-                                        backgroundColor: '#2563eb',
-                                        transition: 'width 0.4s ease-in-out'
+                                        width: `${Math.min(Math.max(row.rentabilidad, 0), 100)}%`, 
+                                        backgroundColor: '#10b981' 
                                       }} 
                                     />
-
-                                    {/* Marcador Vertical de la Meta */}
-                                    {row.presupuesto > 0 && (
-                                      <div 
-                                        className="position-absolute top-50 translate-middle-y" 
-                                        style={{ 
-                                          left: `${row.pctMetaBarra}%`, 
-                                          height: '14px', 
-                                          width: '2px', 
-                                          backgroundColor: 'var(--bs-body-color, #ffffff)',
-                                          boxShadow: '0 0 3px rgba(0, 0, 0, 0.4)',
-                                          zIndex: 2
-                                        }} 
-                                      />
-                                    )}
                                   </div>
-                                </td>
-
-                                {/* 3. Cumplimiento */}
-                                <td className="text-center">
-                                  <span className="fw-bold" style={{ fontSize: '0.82rem' }}>
-                                    {row.cumplimiento.toFixed(1).replace('.', ',')}%
-                                  </span>
-                                  <span style={{ color: statusColor, fontSize: '1rem', lineHeight: 1 }}>●</span>
-                                </td>
-
-                                {/* 4. Rentabilidad */}
-                                <td className="pe-1">
-                                  <div className="d-flex flex-column align-items-center justify-content-center">
-                                    <div>
-                                      <span className="fw-bold" style={{ fontSize: '0.82rem' }}>
-                                        {row.rentabilidad.toFixed(1).replace('.', ',')}%
-                                      </span>
-                                    </div>
-                                    <div 
-                                      className="rounded-pill w-75" 
-                                      style={{ height: '8px', border: '#334155 solid 2px' }}
-                                    >
-                                      <div 
-                                        className="rounded-pill" 
-                                        style={{ 
-                                          height: '100%', 
-                                          width: `${Math.min(Math.max(row.rentabilidad, 0), 100)}%`, 
-                                          backgroundColor: '#10b981' 
-                                        }} 
-                                      />
-                                    </div>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 );
               })()}
             </div>
@@ -3081,29 +3303,31 @@ useEffect(() => {
                 // 1. Obtener la data con Ventas, Presupuesto y Margen Promedio (rentabilidad)
                 const rawLineData = getLineShareWithBudgetData(salesData, totalBudget, filters.year, filters.month);
 
-                // 2. Procesar los indicadores por cada producto/línea
-                const tableData = rawLineData.map((item) => {
-                  const ventas = Number(item.Ventas) || 0;
-                  const presupuesto = Number(item.Presupuesto) || 0;
-                  const rentabilidad = Number(item.rentabilidad) || 0;
+                // 2. Filtrar líneas con ventas > 0 y procesar sus indicadores
+                const tableData = rawLineData
+                  .filter((item) => (Number(item.Ventas) || 0) > 0)
+                  .map((item) => {
+                    const ventas = Number(item.Ventas) || 0;
+                    const presupuesto = Number(item.Presupuesto) || 0;
+                    const rentabilidad = Number(item.rentabilidad) || 0;
 
-                  const cumplimiento = presupuesto > 0 ? (ventas / presupuesto) * 100 : 0;
+                    const cumplimiento = presupuesto > 0 ? (ventas / presupuesto) * 100 : 0;
 
-                  // Definir escala visual máxima para la barra de ventas/meta
-                  const maxScale = Math.max(ventas, presupuesto, 1) * 1.15;
-                  const pctVentaBarra = Math.min((ventas / maxScale) * 100, 100);
-                  const pctMetaBarra = Math.min((presupuesto / maxScale) * 100, 100);
+                    // Definir escala visual máxima para la barra de ventas/meta
+                    const maxScale = Math.max(ventas, presupuesto, 1) * 1.15;
+                    const pctVentaBarra = Math.min((ventas / maxScale) * 100, 100);
+                    const pctMetaBarra = Math.min((presupuesto / maxScale) * 100, 100);
 
-                  return {
-                    ...item,
-                    ventas,
-                    presupuesto,
-                    cumplimiento,
-                    rentabilidad,
-                    pctVentaBarra,
-                    pctMetaBarra
-                  };
-                });
+                    return {
+                      ...item,
+                      ventas,
+                      presupuesto,
+                      cumplimiento,
+                      rentabilidad,
+                      pctVentaBarra,
+                      pctMetaBarra
+                    };
+                  });
 
                 return (
                   // Contenedor con scroll responsivo
@@ -3146,7 +3370,7 @@ useEffect(() => {
                           const isWarning = row.cumplimiento >= 85 && row.cumplimiento < 100;
 
                           // Color del punto de cumplimiento (Verde, Naranja o Rojo)
-                          const statusColor = isSuccess ? '#10b981' : isWarning ? '#f97316' : '#ef4444';
+                          const statusColor = isSuccess ? '#10b981' : isWarning ? '#e2e517' : '#ef4444';
 
                           return (
                             <tr 
@@ -3162,7 +3386,7 @@ useEffect(() => {
                               {/* 2. Ventas / Meta (Barra dual) */}
                               <td className="py-2">
                                 <div className="d-flex align-items-center justify-content-between mb-1" style={{ fontSize: '0.8rem' }}>
-                                  <span className="fw-bold ms-0">${row.ventas > 1000000 ? (row.ventas / 1000000).toFixed(0) : (row.ventas / 1000000).toFixed(0)} M</span>
+                                  <span className="fw-bold ms-0">${row.ventas > 1000000 ? (row.ventas / 1000000).toFixed(1) : (row.ventas / 1000000).toFixed(1)} M</span>
                                   <span style={{ color: '#888', fontSize: '0.75rem' }}>
                                     Meta ${(row.presupuesto / 1000000).toFixed(0)} M
                                   </span>
@@ -3176,7 +3400,7 @@ useEffect(() => {
                                     style={{ 
                                       height: '100%', 
                                       width: `${row.pctVentaBarra}%`, 
-                                      backgroundColor: '#2563eb',
+                                      backgroundColor: statusColor,
                                       transition: 'width 0.3s'
                                     }} 
                                   />
@@ -3189,8 +3413,8 @@ useEffect(() => {
                                         height: '14px', 
                                         width: '2px', 
                                         border: '#334155 solid 1px',
-                                        backgroundColor: '#ffffff',
-                                        boxShadow: '0 0 4px rgba(255,255,255,0.8)',
+                                        backgroundColor: 'black',
+                                        boxShadow: '0 0 4px rgba(0, 0, 0, 0.4)',
                                         zIndex: 2
                                       }} 
                                     />
@@ -3211,7 +3435,7 @@ useEffect(() => {
                                 <div className="d-flex flex-column align-items-center gap-1 ">
                                   <div>
                                     <span className="fw-bold" style={{ minWidth: '40px', fontSize: '0.82rem' }}>
-                                      {row.rentabilidad.toString().replace('.', ',')}%
+                                      {row.rentabilidad.toFixed(1).replace('.', ',')}%
                                     </span>
                                   </div>
                                   <div className="rounded-pill w-75" style={{ height: '8px', border: '#334155 solid 1px' }}>

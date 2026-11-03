@@ -18,7 +18,7 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
   // 2. Formateador de moneda ($ M / $ k)
   const formatMoney = (val) => {
     if (Math.abs(val) >= 1000) {
-      return `$${(val / 1000000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} M`;
+      return `$${(val / 1000000).toLocaleString('es-CO', { maximumFractionDigits: 1 })} M`;
     }
     return `$${(val / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} k`;
   };
@@ -50,7 +50,7 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
           className="h-100 rounded-start" 
           style={{ 
             width: `${barWidthPct}%`, 
-            backgroundColor: isCurrency ? '#2563eb' : '#22c55e',
+            backgroundColor: badgeColor,
             transition: 'width 0.4s ease-in-out'
           }} 
         />
@@ -64,9 +64,9 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
               top: '-3px',
               height: '16px', 
               width: '2px',
-              backgroundColor: '#ffffff',
-              boxShadow: '0 0 4px rgba(255, 255, 255, 0.8)',
-              border: '#334155 solid 1px',
+              backgroundColor: 'black',
+              boxShadow: '0 0 4px rgba(0, 0, 0, 0.4)',
+              border: 'black solid 1.5px',
               zIndex: 2
             }}
             title={`Meta: ${isCurrency ? formatMoney(safeTarget) : safeTarget + '%'}`}
@@ -77,7 +77,7 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
       {/* Porcentaje y Punto indicador de Semáforo */}
       <div className="d-flex align-items-center gap-1 mt-1" style={{ fontSize: '0.8rem' }}>
         <span style={{ color: badgeColor, fontSize: '0.9rem' }}>●</span>
-        <span className="fw-bold" style={{ color: badgeColor }}>
+        <span className="fw-bold" style={{ color: 'black' }}>
           {safePct.toFixed(2)}%
         </span>
       </div>
@@ -86,18 +86,17 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
 };
 
 export default function SalesPerformanceDashboard({ performanceData = [] }) {
-  //logica para saber si es celular
+  // Lógica para detectar si es pantalla de celular
   const [isMobile, setIsMobile] = useState(false);
+
   useEffect(() => {
     const handleResize = () => {
-      setIsMobile(window.innerWidth <= 900); // Establecer a true si la ventana es menor o igual a 768px
+      setIsMobile(window.innerWidth <= 900);
     };
   
-    // Llama a handleResize al cargar y al cambiar el tamaño de la ventana
     window.addEventListener('resize', handleResize);
-    handleResize(); // Llama a handleResize inicialmente para establecer el estado correcto
+    handleResize();
   
-    // Elimina el event listener cuando el componente se desmonta
     return () => {
       window.removeEventListener('resize', handleResize);
     };
@@ -114,42 +113,45 @@ export default function SalesPerformanceDashboard({ performanceData = [] }) {
               className="fw-bold border-bottom border-secondary border-opacity-25" 
               style={{ fontSize: '0.8rem' }}
             >
-              <th  style={{ width: isMobile ? '150px' : '15%' }} className="ps-0">C.O.</th>
-              <th  style={{ width: isMobile ? '900px' : '45%' }}>Ventas vs. Presupuesto</th>
-              <th  style={{ width: '40%' }} className="pe-0">Rentabilidad Real vs. Meta</th>
+              <th style={{ width: isMobile ? '150px' : '15%' }} className="ps-0">C.O.</th>
+              <th style={{ width: isMobile ? '900px' : '45%' }}>Ventas vs. Presupuesto</th>
+              <th style={{ width: '40%' }} className="pe-0">Rentabilidad Real vs. Meta</th>
             </tr>
           </thead>
           <tbody>
-            {performanceData.map((item, index) => (
-              <tr 
-                key={item.co || index} 
-                className="border-bottom border-secondary border-opacity-25"
-              >
-                {/* Nombre de la Localización / C.O. */}
-                <td className="fw-bold ps-0" style={{ fontSize: '0.75rem' }}>
-                  {item.nombre}
-                </td>
+            {performanceData && performanceData
+              // Se filtran los C.O. cuyas ventas sean mayores a cero
+              .filter((item) => Number(item.ventas) > 0)
+              .map((item, index) => (
+                <tr 
+                  key={item.co || index} 
+                  className="border-bottom border-secondary border-opacity-25"
+                >
+                  {/* Nombre de la Localización / C.O. */}
+                  <td className="fw-bold ps-0" style={{ fontSize: '0.75rem' }}>
+                    {item.nombre}
+                  </td>
 
-                {/* Barra de Ventas */}
-                <td className="py-1">
-                  <BulletBar 
-                    current={item.ventas} 
-                    target={item.metaVentas} 
-                    pct={item.cumplimientoVentasPct}
-                    isCurrency={true} 
-                  />
-                </td>
+                  {/* Barra de Ventas */}
+                  <td className="py-1">
+                    <BulletBar 
+                      current={item.ventas} 
+                      target={item.metaVentas} 
+                      pct={item.cumplimientoVentasPct}
+                      isCurrency={true} 
+                    />
+                  </td>
 
-                {/* Barra de Rentabilidad */}
-                <td className="py-1 pe-0">
-                  <BulletBar 
-                    current={item.rentabilidad} 
-                    target={item.metaRentabilidad} 
-                    pct={item.cumplimientoMargenPct}
-                    isCurrency={false} 
-                  />
-                </td>
-              </tr>
+                  {/* Barra de Rentabilidad */}
+                  <td className="py-1 pe-0">
+                    <BulletBar 
+                      current={item.rentabilidad} 
+                      target={item.metaRentabilidad} 
+                      pct={item.cumplimientoMargenPct}
+                      isCurrency={false} 
+                    />
+                  </td>
+                </tr>
             ))}
           </tbody>
         </table>

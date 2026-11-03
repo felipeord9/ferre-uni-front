@@ -19,7 +19,7 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
   // 2. Formateador de moneda ($ M / $ k)
   const formatMoney = (val) => {
     if (Math.abs(val) >= 1000000) {
-      return `$${(val / 1000000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} M`;
+      return `$${(val / 1000000).toLocaleString('es-CO', { maximumFractionDigits: 1 })} M`;
     }
     return `$${(val / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} k`;
   };
@@ -56,7 +56,7 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
           className="h-100 rounded-start" 
           style={{ 
             width: `${barWidthPct}%`, 
-            backgroundColor: isCurrency ? '#2563eb' : '#22c55e',
+            backgroundColor: badgeColor,
             transition: 'width 0.4s ease-in-out'
           }} 
         />
@@ -70,9 +70,9 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
               top: '-3px',
               height: '16px', 
               width: '2px',
-              backgroundColor: '#ffffff',
-              boxShadow: '0 0 4px rgba(255, 255, 255, 0.8)',
-              border: '#334155 solid 1px',
+              backgroundColor: 'black',
+              boxShadow: '0 0 4px rgba(0, 0, 0, 0.4)',
+              border: 'black solid 1.5px',
               zIndex: 2
             }}
             title={`Meta: ${isCurrency ? formatMoney(safeTarget) : safeTarget + '%'}`}
@@ -83,7 +83,7 @@ const BulletBar = ({ current = 0, target = 0, pct = 0, isCurrency = true }) => {
       {/* Porcentaje y Punto indicador de Semáforo */}
       <div className="d-flex align-items-center gap-1 mt-1" style={{ fontSize: '0.8rem' }}>
         <span style={{ color: badgeColor, fontSize: '0.9rem', lineHeight: 1 }}>●</span>
-        <span className="fw-bold" style={{ color: badgeColor }}>
+        <span className="fw-bold" style={{ color: 'black' }}>
           {safePct.toFixed(2)}%
         </span>
       </div>
@@ -126,40 +126,43 @@ export default function MonthlyMargin({ monthlyCompareData, isMobile = false }) 
             </tr>
           </thead>
           <tbody>
-            {monthlyCompareData && monthlyCompareData.map((item) => (
-              <tr 
-                key={item.name} 
-                className="border-bottom"
-                style={{ 
-                  fontSize: '0.7rem',
-                  borderColor: 'var(--bs-border-color-translucent, rgba(127,127,127,0.15))' 
-                }}
-              >
-                {/* 1. Nombre del Mes */}
-                <td className="ps-2 fw-bold" style={{ fontSize: '0.75rem' }}>
-                  {item.name}
-                </td>
+            {monthlyCompareData && monthlyCompareData
+              // Filtra para mostrar solo los meses donde las Ventas sean mayores a 0
+              .filter((item) => Number(item.Ventas) > 0)
+              .map((item) => (
+                <tr 
+                  key={item.name} 
+                  className="border-bottom"
+                  style={{ 
+                    fontSize: '0.7rem',
+                    borderColor: 'var(--bs-border-color-translucent, rgba(127,127,127,0.15))' 
+                  }}
+                >
+                  {/* 1. Nombre del Mes */}
+                  <td className="ps-2 fw-bold" style={{ fontSize: '0.75rem' }}>
+                    {item.name}
+                  </td>
 
-                {/* 2. Barra de Ventas */}
-                <td className="py-1">
-                  <BulletBar 
-                    current={item.Ventas} 
-                    target={item.Presupuesto} 
-                    pct={item.cumplimientoVentasPct}
-                    isCurrency={true} 
-                  />
-                </td>
+                  {/* 2. Barra de Ventas */}
+                  <td className="py-1">
+                    <BulletBar 
+                      current={item.Ventas} 
+                      target={item.Presupuesto} 
+                      pct={item.cumplimientoVentasPct}
+                      isCurrency={true} 
+                    />
+                  </td>
 
-                {/* 3. Barra de Rentabilidad */}
-                <td className="py-1 pe-1">
-                  <BulletBar 
-                    current={item.Rentabilidad} 
-                    target={item.MetaRentabilidad} 
-                    pct={item.cumplimientoMargenPct}
-                    isCurrency={false} 
-                  />
-                </td>
-              </tr>
+                  {/* 3. Barra de Rentabilidad */}
+                  <td className="py-1 pe-1">
+                    <BulletBar 
+                      current={item.Rentabilidad} 
+                      target={item.MetaRentabilidad} 
+                      pct={item.cumplimientoMargenPct}
+                      isCurrency={false} 
+                    />
+                  </td>
+                </tr>
             ))}
           </tbody>
         </table>
