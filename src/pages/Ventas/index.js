@@ -446,7 +446,7 @@ useEffect(() => {
       const budgets = budgetsRes.data || [];
       const margins = marginsRes.data || [];
       const sales = salesRes.data || [];
-
+      
       // Presupuestos
       let budgetYearTotal = 0;
       for (let i = 0; i < budgets.length; i++) {
@@ -913,385 +913,383 @@ const procesoInicial = useCallback((data) => {
     return gaps;
   };
 
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
 
-const handleFileChange = (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+    setSelectedFile(file);
 
-  setSelectedFile(file);
-
-  Swal.fire({
-    title: 'Procesando archivo',
-    text: 'Por favor, espera mientras se lee el archivo Excel...',
-    allowOutsideClick: false,
-    showConfirmButton: false,
-    didOpen: () => {
-      Swal.showLoading();
-    }
-  });
-
-  const reader = new FileReader();
-
-  reader.onload = (event) => {
-    try {
-      const data = event.target.result;
-      const workbook = XLSX.read(data, { type: 'binary' });
-
-      const workSheetName = workbook.SheetNames[0];
-      const workSheet = workbook.Sheets[workSheetName];
-
-      const jsonRows = XLSX.utils.sheet_to_json(workSheet);
-
-      if (jsonRows.length === 0) {
-        Swal.fire({
-          icon: 'error',
-          title: 'Archivo vacío',
-          text: 'El archivo cargado no contiene registros.',
-          showConfirmButton: false,
-          timer: 5000,
-        });
-        return;
+    Swal.fire({
+      title: 'Procesando archivo',
+      text: 'Por favor, espera mientras se lee el archivo Excel...',
+      allowOutsideClick: false,
+      showConfirmButton: false,
+      didOpen: () => {
+        Swal.showLoading();
       }
+    });
 
-      // Mapeo de columnas
-      const columnMapping = {
-        "C.O.": "co",
-        "Desc. C.O.": "coDesc",
-        "Nro documento": "doc",
-        "Fecha": "date",
-        "Valor subtotal": "subtotal",
-        "Vendedor": "noVendedor",
-        "Nombre vendedor": "vendedor",
-        "PROVEEDOR": "proveedor",
-        "LINEA": "linea",
-        "Cliente factura": "cliente",
-        "Razón social cliente factura": "razonSocial",
-        "Desc. tipo de cliente": "typeClient",
-        "SUB LINEA": "sublinea",
-        "Referencia": "ref",
-        "Desc. ítem": "item",
-        "Cantidad": "cantidad",
-        "Valor bruto": "valor",
-        "Márgen promedio": "margen",
-        "Lista de precios": "idListPrice",
-        "Desc. lista de precios": "descLp",
-        "Costo promedio total": "costoPromedio",
-      };
+    const reader = new FileReader();
 
-      // Transformar registros del Excel
-      const transformedRows = jsonRows.map((row) => {
-        const newRow = {};
+    reader.onload = (event) => {
+      try {
+        const data = event.target.result;
+        const workbook = XLSX.read(data, { type: 'binary' });
 
-        for (const originalKey in row) {
-          const newKey = columnMapping[originalKey] || originalKey;
+        const workSheetName = workbook.SheetNames[0];
+        const workSheet = workbook.Sheets[workSheetName];
 
-          // Convertir valores monetarios
-          if (
-            newKey === 'valor' ||
-            newKey === 'subtotal' ||
-            newKey === 'costoPromedio'
-          ) {
-            newRow[newKey] = parseCurrencyToNumber(row[originalKey]);
+        const jsonRows = XLSX.utils.sheet_to_json(workSheet);
 
-          } else if (newKey === 'date') {
-            const formattedDate = parseExcelDate(row[originalKey]);
-            newRow[newKey] = formattedDate;
+        if (jsonRows.length === 0) {
+          Swal.fire({
+            icon: 'error',
+            title: 'Archivo vacío',
+            text: 'El archivo cargado no contiene registros.',
+            showConfirmButton: false,
+            timer: 5000,
+          });
+          return;
+        }
 
-          } else if (newKey === 'co') {
-            const originalValue = row[originalKey];
+        // Mapeo de columnas
+        const columnMapping = {
+          "C.O.": "co",
+          "Desc. C.O.": "coDesc",
+          "Nro documento": "doc",
+          "Fecha": "date",
+          "Valor subtotal": "subtotal",
+          "Vendedor": "noVendedor",
+          "Nombre vendedor": "vendedor",
+          "PROVEEDOR": "proveedor",
+          "LINEA": "linea",
+          "Cliente factura": "cliente",
+          "Razón social cliente factura": "razonSocial",
+          "Desc. tipo de cliente": "typeClient",
+          "SUB LINEA": "sublinea",
+          "Referencia": "ref",
+          "Desc. ítem": "item",
+          "Cantidad": "cantidad",
+          "Valor bruto": "valor",
+          "Márgen promedio": "margen",
+          "Lista de precios": "idListPrice",
+          "Desc. lista de precios": "descLp",
+          "Costo promedio total": "costoPromedio",
+        };
 
-            newRow[newKey] =
-              originalValue !== undefined && originalValue !== null
-                ? String(originalValue).trim().padStart(3, '0')
-                : '';
+        // Transformar registros del Excel
+        const transformedRows = jsonRows.map((row) => {
+          const newRow = {};
 
-          } else if (newKey === 'linea') {
-            const originalValue = String(row[originalKey] || '').trim();
+          for (const originalKey in row) {
+            const newKey = columnMapping[originalKey] || originalKey;
 
-            newRow[newKey] = originalValue
-              .replace(/^\d{4}\s*-\s*/, '')
-              .trim();
+            // Convertir valores monetarios
+            if (
+              newKey === 'valor' ||
+              newKey === 'subtotal' ||
+              newKey === 'costoPromedio'
+            ) {
+              newRow[newKey] = parseCurrencyToNumber(row[originalKey]);
 
-          } else if (
-            newKey === 'vendedor' ||
-            newKey === 'typeClient' ||
-            newKey === 'proveedor'
-          ) {
-            const originalValue = String(row[originalKey] || '');
+            } else if (newKey === 'date') {
+              const formattedDate = parseExcelDate(row[originalKey]);
+              newRow[newKey] = formattedDate;
 
-            newRow[newKey] = originalValue
-              .trim()
-              .replace(/\s+/g, ' ');
+            } else if (newKey === 'co') {
+              const originalValue = row[originalKey];
+
+              newRow[newKey] =
+                originalValue !== undefined && originalValue !== null
+                  ? String(originalValue).trim().padStart(3, '0')
+                  : '';
+
+            } else if (newKey === 'linea') {
+              const originalValue = String(row[originalKey] || '').trim();
+
+              newRow[newKey] = originalValue
+                .replace(/^\d{4}\s*-\s*/, '')
+                .trim();
+
+            } else if (
+              newKey === 'vendedor' ||
+              newKey === 'typeClient' ||
+              newKey === 'proveedor'
+            ) {
+              const originalValue = String(row[originalKey] || '');
+
+              newRow[newKey] = originalValue
+                .trim()
+                .replace(/\s+/g, ' ');
+
+            } else {
+              newRow[newKey] = row[originalKey];
+            }
+          }
+
+          // ==========================================
+          // CÁLCULO DEL MARGEN INDIVIDUAL
+          // ==========================================
+
+          const valorBruto = Number(newRow.valor) || 0;
+          const costoPromedio = Number(newRow.costoPromedio) || 0;
+
+          if (valorBruto !== 0) {
+            // Margen individual de cada registro
+            newRow.margen =
+              ((valorBruto - costoPromedio) / valorBruto) * 100;
+
+            // Margen ponderado por el valor bruto
+            newRow.margenPonderado =
+              newRow.margen * valorBruto;
 
           } else {
-            newRow[newKey] = row[originalKey];
+            newRow.margen = 0;
+            newRow.margenPonderado = 0;
           }
-        }
 
-        // ==========================================
-        // CÁLCULO DEL MARGEN INDIVIDUAL
-        // ==========================================
-
-        const valorBruto = Number(newRow.valor) || 0;
-        const costoPromedio = Number(newRow.costoPromedio) || 0;
-
-        if (valorBruto !== 0) {
-          // Margen individual de cada registro
-          newRow.margen =
-            ((valorBruto - costoPromedio) / valorBruto) * 100;
-
-          // Margen ponderado por el valor bruto
-          newRow.margenPonderado =
-            newRow.margen * valorBruto;
-
-        } else {
-          newRow.margen = 0;
-          newRow.margenPonderado = 0;
-        }
-
-        // Normalizar fecha
-        if (typeof normalizeDate === 'function') {
-          newRow.parsedDate = normalizeDate(newRow.date);
-        } else {
-          newRow.parsedDate = null;
-        }
-
-        return newRow;
-      });
-
-      // Guardar registros transformados
-      setRawSalesData(transformedRows);
-
-      // Vendedores excluidos
-      const excludedSellers = [
-        'CEBALLOS ARISTIZABAL IVAN ORLANDO',
-        'CEBALLOS DE BRAVO BERTHA LUCIA'
-      ];
-
-      const initialFilteredRows = transformedRows.filter(
-        item => !excludedSellers.includes(item.vendedor)
-      );
-
-      // Guardar información inicial
-      setSalesData(initialFilteredRows);
-      setSalesRowsCount(initialFilteredRows.length);
-      setCurrentPage(1);
-
-      // Obtener vendedores únicos
-      const allUniqueSellers = [
-        ...new Set(
-          transformedRows
-            .map(item => item.vendedor)
-            .filter(Boolean)
-        )
-      ];
-
-      const defaultSelectedSellers = allUniqueSellers.filter(
-        seller => !excludedSellers.includes(seller)
-      );
-
-      // Obtener líneas únicas
-      const uniqueLines = [
-        ...new Set(
-          transformedRows
-            .map(item => item.linea)
-            .filter(Boolean)
-        )
-      ];
-
-      // Obtener centros de operación únicos
-      const uniqueCities = [
-        ...new Set(
-          transformedRows
-            .map(item => item.co)
-            .filter(Boolean)
-        )
-      ];
-
-      // Obtener tipos de clientes únicos
-      const uniqueClientTypes = [
-        ...new Set(
-          transformedRows
-            .map(item => item.typeClient)
-            .filter(Boolean)
-        )
-      ];
-
-      // Obtener proveedores únicos
-      const uniqueSupplier = [
-        ...new Set(
-          transformedRows
-            .map(item => item.proveedor)
-            .filter(Boolean)
-        )
-      ];
-
-      // Obtener listas de precios únicas
-      const uniqueListPrice = [
-        ...new Set(
-          transformedRows
-            .map(item => item.descLp)
-            .filter(Boolean)
-        )
-      ];
-
-      // Obtener años únicos
-      const uniqueYears = [
-        ...new Set(
-          transformedRows.map(item => {
-            if (!item.date) return null;
-
-            if (
-              typeof item.date === 'string' &&
-              item.date.includes('/')
-            ) {
-              const parts = item.date.split('/');
-              return parts.length === 3 ? parts[2] : null;
-            }
-
-            const parsedDate = new Date(item.date);
-
-            if (!isNaN(parsedDate.getTime())) {
-              return String(parsedDate.getFullYear());
-            }
-
-            return null;
-          }).filter(Boolean)
-        )
-      ].sort((a, b) => Number(b) - Number(a));
-
-      // Meses
-      const uniqueMonth = mesesConNumero.map(m => m.nombre);
-
-      // Opciones de filtros
-      setFilterOptions({
-        sellers: allUniqueSellers,
-        lines: uniqueLines,
-        cities: uniqueCities,
-        clientTypes: uniqueClientTypes,
-        years: uniqueYears,
-        months: uniqueMonth,
-        suppliers: uniqueSupplier,
-        listPrice: uniqueListPrice,
-      });
-
-      // Año y mes actuales
-      const today = new Date();
-
-      const currentYearStr = String(today.getFullYear());
-
-      const currentMonthNumStr = String(
-        today.getMonth() + 1
-      ).padStart(2, '0');
-
-      const currentMonthObj = mesesConNumero.find(
-        m => String(m.numero).padStart(2, '0') === currentMonthNumStr
-      );
-
-      const currentMonthName = currentMonthObj
-        ? currentMonthObj.nombre
-        : null;
-
-      const defaultYear = uniqueYears.includes(currentYearStr)
-        ? currentYearStr
-        : (uniqueYears[0] || '');
-
-      const defaultMonthName =
-        currentMonthName && uniqueMonth.includes(currentMonthName)
-          ? currentMonthName
-          : (uniqueMonth[0] || '');
-
-      // Establecer filtros predeterminados
-      setFilters(prev => ({
-        ...prev,
-        seller: defaultSelectedSellers,
-        year: defaultYear || prev.year,
-        month: defaultMonthName
-          ? [defaultMonthName]
-          : prev.month
-      }));
-
-      // Calcular indicadores iniciales
-      const initialKpis = calculateKPIs(initialFilteredRows);
-      setKpiData(initialKpis);
-
-      // ==========================================
-      // DETECCIÓN DE DÍAS SIN REGISTROS
-      // ==========================================
-
-      const dateGaps = detectDateGaps(transformedRows);
-
-      if (dateGaps.length > 0) {
-        const gapListHtml = `
-          <p style="text-align: left; font-size: 0.9rem; margin-bottom: 8px;">
-            Se encontraron lapsos de 2 o más días consecutivos sin movimientos en la información cargada:
-          </p>
-
-          <ul style="text-align: left; font-size: 0.85rem; max-height: 180px; overflow-y: auto; padding-left: 20px;">
-            ${dateGaps.map(gap =>
-              `<li><strong>${gap.interval}</strong> (${gap.missingDays} días sin datos)</li>`
-            ).join('')}
-          </ul>
-
-          <p style="text-align: left; font-size: 0.85rem; font-weight: bold; margin-top: 10px; color: #374151;">
-            ¿Deseas continuar procesando el archivo o cancelar para cargar uno nuevo?
-          </p>
-        `;
-
-        Swal.fire({
-          icon: 'warning',
-          title: 'Atención: Días sin registros',
-          html: gapListHtml,
-          showCancelButton: true,
-          confirmButtonText: 'Sí, continuar',
-          cancelButtonText: 'Volver a cargar archivo',
-          confirmButtonColor: '#2563eb',
-          cancelButtonColor: '#dc2626',
-          allowOutsideClick: false,
-          allowEscapeKey: false
-        }).then((result) => {
-          if (!result.isConfirmed) {
-            setSelectedFile(null);
-            setRawSalesData([]);
-            setSalesData([]);
-            setSalesRowsCount(0);
-
-            if (e.target) {
-              e.target.value = '';
-            }
+          // Normalizar fecha
+          if (typeof normalizeDate === 'function') {
+            newRow.parsedDate = normalizeDate(newRow.date);
+          } else {
+            newRow.parsedDate = null;
           }
+
+          return newRow;
         });
 
-      } else {
-        setTimeout(() => {
-          Swal.close();
-        }, 800);
+        // Guardar registros transformados
+        setRawSalesData(transformedRows);
+
+        // Vendedores excluidos
+        const excludedSellers = [
+          'CEBALLOS ARISTIZABAL IVAN ORLANDO',
+          'CEBALLOS DE BRAVO BERTHA LUCIA'
+        ];
+
+        const initialFilteredRows = transformedRows.filter(
+          item => !excludedSellers.includes(item.vendedor)
+        );
+
+        // Guardar información inicial
+        setSalesData(initialFilteredRows);
+        setSalesRowsCount(initialFilteredRows.length);
+        setCurrentPage(1);
+
+        // Obtener vendedores únicos
+        const allUniqueSellers = [
+          ...new Set(
+            transformedRows
+              .map(item => item.vendedor)
+              .filter(Boolean)
+          )
+        ];
+
+        const defaultSelectedSellers = allUniqueSellers.filter(
+          seller => !excludedSellers.includes(seller)
+        );
+
+        // Obtener líneas únicas
+        const uniqueLines = [
+          ...new Set(
+            transformedRows
+              .map(item => item.linea)
+              .filter(Boolean)
+          )
+        ];
+
+        // Obtener centros de operación únicos
+        const uniqueCities = [
+          ...new Set(
+            transformedRows
+              .map(item => item.co)
+              .filter(Boolean)
+          )
+        ];
+
+        // Obtener tipos de clientes únicos
+        const uniqueClientTypes = [
+          ...new Set(
+            transformedRows
+              .map(item => item.typeClient)
+              .filter(Boolean)
+          )
+        ];
+
+        // Obtener proveedores únicos
+        const uniqueSupplier = [
+          ...new Set(
+            transformedRows
+              .map(item => item.proveedor)
+              .filter(Boolean)
+          )
+        ];
+
+        // Obtener listas de precios únicas
+        const uniqueListPrice = [
+          ...new Set(
+            transformedRows
+              .map(item => item.descLp)
+              .filter(Boolean)
+          )
+        ];
+
+        // Obtener años únicos
+        const uniqueYears = [
+          ...new Set(
+            transformedRows.map(item => {
+              if (!item.date) return null;
+
+              if (
+                typeof item.date === 'string' &&
+                item.date.includes('/')
+              ) {
+                const parts = item.date.split('/');
+                return parts.length === 3 ? parts[2] : null;
+              }
+
+              const parsedDate = new Date(item.date);
+
+              if (!isNaN(parsedDate.getTime())) {
+                return String(parsedDate.getFullYear());
+              }
+
+              return null;
+            }).filter(Boolean)
+          )
+        ].sort((a, b) => Number(b) - Number(a));
+
+        // Meses
+        const uniqueMonth = mesesConNumero.map(m => m.nombre);
+
+        // Opciones de filtros
+        setFilterOptions({
+          sellers: allUniqueSellers,
+          lines: uniqueLines,
+          cities: uniqueCities,
+          clientTypes: uniqueClientTypes,
+          years: uniqueYears,
+          months: uniqueMonth,
+          suppliers: uniqueSupplier,
+          listPrice: uniqueListPrice,
+        });
+
+        // Año y mes actuales
+        const today = new Date();
+
+        const currentYearStr = String(today.getFullYear());
+
+        const currentMonthNumStr = String(
+          today.getMonth() + 1
+        ).padStart(2, '0');
+
+        const currentMonthObj = mesesConNumero.find(
+          m => String(m.numero).padStart(2, '0') === currentMonthNumStr
+        );
+
+        const currentMonthName = currentMonthObj
+          ? currentMonthObj.nombre
+          : null;
+
+        const defaultYear = uniqueYears.includes(currentYearStr)
+          ? currentYearStr
+          : (uniqueYears[0] || '');
+
+        const defaultMonthName =
+          currentMonthName && uniqueMonth.includes(currentMonthName)
+            ? currentMonthName
+            : (uniqueMonth[0] || '');
+
+        // Establecer filtros predeterminados
+        setFilters(prev => ({
+          ...prev,
+          seller: defaultSelectedSellers,
+          year: defaultYear || prev.year,
+          month: defaultMonthName
+            ? [defaultMonthName]
+            : prev.month
+        }));
+
+        // Calcular indicadores iniciales
+        const initialKpis = calculateKPIs(initialFilteredRows);
+        setKpiData(initialKpis);
+
+        // ==========================================
+        // DETECCIÓN DE DÍAS SIN REGISTROS
+        // ==========================================
+
+        const dateGaps = detectDateGaps(transformedRows);
+
+        if (dateGaps.length > 0) {
+          const gapListHtml = `
+            <p style="text-align: left; font-size: 0.9rem; margin-bottom: 8px;">
+              Se encontraron lapsos de 2 o más días consecutivos sin movimientos en la información cargada:
+            </p>
+
+            <ul style="text-align: left; font-size: 0.85rem; max-height: 180px; overflow-y: auto; padding-left: 20px;">
+              ${dateGaps.map(gap =>
+                `<li><strong>${gap.interval}</strong> (${gap.missingDays} días sin datos)</li>`
+              ).join('')}
+            </ul>
+
+            <p style="text-align: left; font-size: 0.85rem; font-weight: bold; margin-top: 10px; color: #374151;">
+              ¿Deseas continuar procesando el archivo o cancelar para cargar uno nuevo?
+            </p>
+          `;
+
+          Swal.fire({
+            icon: 'warning',
+            title: 'Atención: Días sin registros',
+            html: gapListHtml,
+            showCancelButton: true,
+            confirmButtonText: 'Sí, continuar',
+            cancelButtonText: 'Volver a cargar archivo',
+            confirmButtonColor: '#2563eb',
+            cancelButtonColor: '#dc2626',
+            allowOutsideClick: false,
+            allowEscapeKey: false
+          }).then((result) => {
+            if (!result.isConfirmed) {
+              setSelectedFile(null);
+              setRawSalesData([]);
+              setSalesData([]);
+              setSalesRowsCount(0);
+
+              if (e.target) {
+                e.target.value = '';
+              }
+            }
+          });
+
+        } else {
+          setTimeout(() => {
+            Swal.close();
+          }, 800);
+        }
+
+      } catch (error) {
+        console.error('Error al procesar el archivo Excel:', error);
+
+        Swal.fire({
+          icon: 'error',
+          title: 'Error al procesar el archivo',
+          text: 'No fue posible leer o transformar la información del Excel. Verifica las columnas e inténtalo nuevamente.',
+          confirmButtonColor: '#dc2626',
+        });
       }
+    };
 
-    } catch (error) {
-      console.error('Error al procesar el archivo Excel:', error);
-
+    reader.onerror = () => {
       Swal.fire({
         icon: 'error',
-        title: 'Error al procesar el archivo',
-        text: 'No fue posible leer o transformar la información del Excel. Verifica las columnas e inténtalo nuevamente.',
+        title: 'Error de lectura',
+        text: 'No fue posible leer el archivo seleccionado.',
         confirmButtonColor: '#dc2626',
       });
-    }
+    };
+
+    reader.readAsBinaryString(file);
   };
-
-  reader.onerror = () => {
-    Swal.fire({
-      icon: 'error',
-      title: 'Error de lectura',
-      text: 'No fue posible leer el archivo seleccionado.',
-      confirmButtonColor: '#dc2626',
-    });
-  };
-
-  reader.readAsBinaryString(file);
-};
-
 
   // Detecta automáticamente si es texto de Excel (DD/MM/YYYY), string de DB (YYYY-MM-DD...) o Date
   const normalizeDate = (rawDate) => {
@@ -1334,84 +1332,84 @@ const handleFileChange = (e) => {
     return !isNaN(fallbackDate.getTime()) ? fallbackDate : null;
   };
 
-useEffect(() => {
-  let filtered = [...rawSalesData];
+  useEffect(() => {
+    let filtered = [...rawSalesData];
 
-  // 1. FILTRO DE AÑO
-  if (filters.year) {
-    filtered = filtered.filter(row => {
-      if (!row.parsedDate) return false;
-      return String(row.parsedDate.getFullYear()) === String(filters.year);
-    });
-  }
+    // 1. FILTRO DE AÑO
+    if (filters.year) {
+      filtered = filtered.filter(row => {
+        if (!row.parsedDate) return false;
+        return String(row.parsedDate.getFullYear()) === String(filters.year);
+      });
+    }
 
-  // 2. FILTRO DE MES
-  if (filters.month && filters.month.length > 0) {
-    const selectedMonthNames = filters.month.map(m => m.value || m);
+    // 2. FILTRO DE MES
+    if (filters.month && filters.month.length > 0) {
+      const selectedMonthNames = filters.month.map(m => m.value || m);
 
-    filtered = filtered.filter(row => {
-      if (!row.parsedDate) {
-        return false;
-      } else {
-        const monthNum = String(row.parsedDate.getMonth() + 1).padStart(2, '0');
-        const monthObj = mesesConNumero.find(m => String(m.numero).padStart(2, '0') === monthNum);
+      filtered = filtered.filter(row => {
+        if (!row.parsedDate) {
+          return false;
+        } else {
+          const monthNum = String(row.parsedDate.getMonth() + 1).padStart(2, '0');
+          const monthObj = mesesConNumero.find(m => String(m.numero).padStart(2, '0') === monthNum);
 
-        return monthObj ? selectedMonthNames.includes(monthObj.nombre) : false;
-      }
-    });
-  }
+          return monthObj ? selectedMonthNames.includes(monthObj.nombre) : false;
+        }
+      });
+    }
 
-  // 3. FILTRO POR RANGO DE FECHAS (startDate y endDate)
-  if (filters.startDate || filters.endDate) {
-    filtered = filtered.filter(row => {
-      if (!row.parsedDate) return false;
+    // 3. FILTRO POR RANGO DE FECHAS (startDate y endDate)
+    if (filters.startDate || filters.endDate) {
+      filtered = filtered.filter(row => {
+        if (!row.parsedDate) return false;
 
-      const rowDate = row.parsedDate;
+        const rowDate = row.parsedDate;
 
-      if (filters.startDate) {
-        const [sYear, sMonth, sDay] = filters.startDate.split('-').map(Number);
-        const start = new Date(sYear, sMonth - 1, sDay, 0, 0, 0);
-        if (rowDate < start) return false;
-      }
+        if (filters.startDate) {
+          const [sYear, sMonth, sDay] = filters.startDate.split('-').map(Number);
+          const start = new Date(sYear, sMonth - 1, sDay, 0, 0, 0);
+          if (rowDate < start) return false;
+        }
 
-      if (filters.endDate) {
-        const [eYear, eMonth, eDay] = filters.endDate.split('-').map(Number);
-        const end = new Date(eYear, eMonth - 1, eDay, 23, 59, 59);
-        if (rowDate > end) return false;
-      }
+        if (filters.endDate) {
+          const [eYear, eMonth, eDay] = filters.endDate.split('-').map(Number);
+          const end = new Date(eYear, eMonth - 1, eDay, 23, 59, 59);
+          if (rowDate > end) return false;
+        }
 
-      return true;
-    });
-  }
+        return true;
+      });
+    }
 
-  // 4. OTROS FILTROS (Vendedor, Línea, Agencia, etc.)
-  if (filters.seller?.length > 0) {
-    filtered = filtered.filter(row => filters.seller.includes(row.vendedor));
-  }
-  if (filters.line?.length > 0) {
-    filtered = filtered.filter(row => filters.line.includes(row.linea));
-  }
-  if (filters.city?.length > 0) {
-    filtered = filtered.filter(row => filters.city.includes(row.co));
-  }
-  if (filters.clientType?.length > 0) {
-    filtered = filtered.filter(row => filters.clientType.includes(row.typeClient));
-  }
-  if (filters.supplier?.length > 0) {
-    filtered = filtered.filter(row => filters.supplier.includes(row.proveedor));
-  }
-  if (filters.listPrice?.length > 0) {
-    filtered = filtered.filter(row => filters.listPrice.includes(row.descLp));
-  }
+    // 4. OTROS FILTROS (Vendedor, Línea, Agencia, etc.)
+    if (filters.seller?.length > 0) {
+      filtered = filtered.filter(row => filters.seller.includes(row.vendedor));
+    }
+    if (filters.line?.length > 0) {
+      filtered = filtered.filter(row => filters.line.includes(row.linea));
+    }
+    if (filters.city?.length > 0) {
+      filtered = filtered.filter(row => filters.city.includes(row.co));
+    }
+    if (filters.clientType?.length > 0) {
+      filtered = filtered.filter(row => filters.clientType.includes(row.typeClient));
+    }
+    if (filters.supplier?.length > 0) {
+      filtered = filtered.filter(row => filters.supplier.includes(row.proveedor));
+    }
+    if (filters.listPrice?.length > 0) {
+      filtered = filtered.filter(row => filters.listPrice.includes(row.descLp));
+    }
 
-  // Actualización de estado y KPIs
-  setSalesData(filtered);
-  setSalesRowsCount(filtered.length);
+    // Actualización de estado y KPIs
+    setSalesData(filtered);
+    setSalesRowsCount(filtered.length);
 
-  const filteredKpis = calculateKPIs(filtered, yearMargin);
-  setKpiData(filteredKpis);
+    const filteredKpis = calculateKPIs(filtered, yearMargin);
+    setKpiData(filteredKpis);
 
-}, [filters, rawSalesData]);
+  }, [filters, rawSalesData]);
 
   const exportToExcel = () => {
     console.log("Exportando a Excel...");
@@ -2329,7 +2327,6 @@ useEffect(() => {
         }
       });
       createMultipleSales(rawSalesData)
-        const complete = rawSalesData
         .then(()=>{
           const inf = {
             date: new Date(),
@@ -2769,7 +2766,7 @@ useEffect(() => {
                 }));
               }
             }}
-            placeholder={filters.clientType && filters.clientType.length > 0 ? 'CON FILTRO' : 'Buscar...'}
+            /* placeholder={filters.clientType && filters.clientType.length > 0 ? 'CON FILTRO' : 'Buscar...'} */
             placeholder={
               !filters.clientType || filters.clientType.length === 0
                 ? 'Buscar...'
