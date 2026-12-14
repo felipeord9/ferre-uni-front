@@ -3046,7 +3046,6 @@ const procesoInicial = useCallback((data) => {
         </div> */}
       </div>
 
-
       <div id="salesExportArea" className="stack gap-4">
         {/* ÁREA DE EXPORTACIÓN (KPIs y Gráficos) */}
         <div className="row g-3 mb-4">
@@ -3975,7 +3974,7 @@ const procesoInicial = useCallback((data) => {
       </div>
 
       {/* PANEL: DETALLE DE VENTAS */}
-      {/* <div className="panel rounded shadow-sm mb-4">
+      <div className="panel rounded shadow-sm mb-4">
         <div className="panel-head p-3 border-bottom d-flex justify-content-between align-items-center">
           <h2 className="h5 mb-0 fw-bold">Detalle de ventas</h2>
           <span className="badge bg-secondary p-2">{salesRowsCount.toLocaleString()} Registros</span>
@@ -4067,7 +4066,7 @@ const procesoInicial = useCallback((data) => {
             </div>
           </div>
         )}
-      </div> */}
+      </div>
 
     </div>
   );
